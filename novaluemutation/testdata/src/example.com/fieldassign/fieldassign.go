@@ -57,3 +57,21 @@ func SwapPair() {
 	p.First = 2 // want `assigns p.First inside a value of fieldassign.Pair\[int, string\], `
 	_ = p
 }
+
+// Limits is a value struct with a field of an unnamed struct type.
+type Limits struct {
+	Retry struct{ Max int }
+}
+
+// ParseLimits parses limits.
+func ParseLimits(maxRetries int) (Limits, error) {
+	if maxRetries < 0 {
+		return Limits{}, errors.New("negative")
+	}
+	return Limits{Retry: struct{ Max int }{Max: maxRetries}}, nil
+}
+
+// ChangeLimits assigns a field of an unnamed struct inside a value.
+func ChangeLimits(l Limits) {
+	l.Retry.Max = 1 // want `assigns l.Retry.Max inside a value of fieldassign.Limits, `
+}

@@ -22,33 +22,53 @@ type checker struct {
 // reports false for any other expression, such as a whole variable or an
 // element of a slice or map.
 func (c checker) owner(e ast.Expr) (types.Type, bool) {
-	var operand ast.Expr
 	switch x := ast.Unparen(e).(type) {
 	case *ast.SelectorExpr:
-		sel, ok := c.Pass.TypesInfo.Selections[x]
-		if !ok || sel.Kind() != types.FieldVal {
-			return nil, false
-		}
-		if path := c.walk(c.Pass.TypesInfo.TypeOf(x.X), sel.Index()); path.Found {
-			return path.Owner, true
-		}
-		operand = x.X
-	case *ast.IndexExpr:
-		if _, ok := underDeref(c.Pass.TypesInfo.TypeOf(x.X)).(*types.Array); !ok {
-			return nil, false
-		}
-		if t := deref(c.Pass.TypesInfo.TypeOf(x.X)); c.Roles.IsValueType(t) {
+		if t, ok := c.fieldOwner(x); ok {
 			return t, true
 		}
-		operand = x.X
-	default:
+	case *ast.IndexExpr:
+		if t, ok := c.elementOwner(x); ok {
+			return t, true
+		}
+	}
+	return nil, false
+}
+
+// fieldOwner returns the value type whose storage the field sel selects is
+// part of: the innermost sel selects it through, or else the owner of what
+// it is selected from. It reports false when there is none, or when sel
+// selects a method or names another package's declaration.
+func (c checker) fieldOwner(sel *ast.SelectorExpr) (types.Type, bool) {
+	s, ok := c.Pass.TypesInfo.Selections[sel]
+	if !ok || s.Kind() != types.FieldVal {
 		return nil, false
 	}
-	t, ok := c.owner(operand)
-	if !ok {
+	if p := c.walk(c.Pass.TypesInfo.TypeOf(sel.X), s.Index()); p.Found {
+		return p.Owner, true
+	}
+	if t, ok := c.owner(sel.X); ok {
+		return t, true
+	}
+	return nil, false
+}
+
+// elementOwner returns the value type whose storage the array element index
+// gives is part of: the array's own type, or else the owner of the array.
+// It reports false when there is none, or when index gives anything but an
+// array's element, such as a slice's or map's.
+func (c checker) elementOwner(index *ast.IndexExpr) (types.Type, bool) {
+	xt := c.Pass.TypesInfo.TypeOf(index.X)
+	if _, ok := underDeref(xt).(*types.Array); !ok {
 		return nil, false
 	}
-	return t, true
+	if t := deref(xt); c.Roles.IsValueType(t) {
+		return t, true
+	}
+	if t, ok := c.owner(index.X); ok {
+		return t, true
+	}
+	return nil, false
 }
 
 // path is what walking a selection's implicit path finds.

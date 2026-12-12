@@ -126,13 +126,14 @@ func (c checker) checkPointerType(cur inspector.Cursor, star *ast.StarExpr) {
 // isReceiver reports whether the type expression at cur is a method's
 // receiver type.
 func isReceiver(cur inspector.Cursor) bool {
-	for cur.ParentEdgeKind() == edge.ParenExpr_X {
-		cur = cur.Parent()
+	outermost := cur // the type expression with any parentheses around it
+	for outermost.ParentEdgeKind() == edge.ParenExpr_X {
+		outermost = outermost.Parent()
 	}
-	if cur.ParentEdgeKind() != edge.Field_Type {
+	if outermost.ParentEdgeKind() != edge.Field_Type {
 		return false
 	}
-	return cur.Parent().Parent().ParentEdgeKind() == edge.FuncDecl_Recv
+	return outermost.Parent().Parent().ParentEdgeKind() == edge.FuncDecl_Recv
 }
 
 // checkCall reports new of a type that holds a value, and a call whose
@@ -145,12 +146,7 @@ func (c checker) checkCall(call *ast.CallExpr) {
 	}
 	obj := c.callee(call.Fun)
 	if b, ok := obj.(*types.Builtin); ok {
-		if b.Name() == "new" && len(call.Args) == 1 {
-			if t := c.Pass.TypesInfo.TypeOf(call.Args[0]); c.Roles.HoldsValue(t) {
-				c.Pass.Reportf(call.Pos(), "new makes a *%s, a pointer to a value: get the value from its parse function and pass it by value",
-					typeName(t))
-			}
-		}
+		c.checkNew(call, b)
 		return
 	}
 	declared, ok := originResults(obj)
@@ -168,6 +164,18 @@ func (c checker) checkCall(call *ast.CallExpr) {
 				return
 			}
 		}
+	}
+}
+
+// checkNew reports call, a call of the builtin b, when it is new of a type
+// that holds a value.
+func (c checker) checkNew(call *ast.CallExpr, b *types.Builtin) {
+	if b.Name() != "new" || len(call.Args) != 1 {
+		return
+	}
+	if t := c.Pass.TypesInfo.TypeOf(call.Args[0]); c.Roles.HoldsValue(t) {
+		c.Pass.Reportf(call.Pos(), "new makes a *%s, a pointer to a value: get the value from its parse function and pass it by value",
+			typeName(t))
 	}
 }
 
