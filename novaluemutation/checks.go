@@ -91,8 +91,8 @@ func (c checker) checkMethodSelection(sel *ast.SelectorExpr) {
 	if _, isPointer := p.End.Underlying().(*types.Pointer); isPointer {
 		return
 	}
-	owner := p.Owner
-	if !p.Found {
+	owner, ok := p.owner()
+	if !ok {
 		t, ok := c.owner(sel.X)
 		if !ok {
 			return

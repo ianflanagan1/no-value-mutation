@@ -44,8 +44,8 @@ func (c checker) fieldOwner(sel *ast.SelectorExpr) (types.Type, bool) {
 	if !ok || s.Kind() != types.FieldVal {
 		return nil, false
 	}
-	if p := c.walk(c.Pass.TypesInfo.TypeOf(sel.X), s.Index()); p.Found {
-		return p.Owner, true
+	if owner, ok := c.walk(c.Pass.TypesInfo.TypeOf(sel.X), s.Index()).owner(); ok {
+		return owner, true
 	}
 	if t, ok := c.owner(sel.X); ok {
 		return t, true
@@ -73,10 +73,9 @@ func (c checker) elementOwner(index *ast.IndexExpr) (types.Type, bool) {
 
 // path is what walking a selection's implicit path finds.
 type path struct {
-	// Owner is the innermost value type an operand of the path has.
-	Owner types.Type
-	// Found is whether an operand of the path has a value type.
-	Found bool
+	// Owners are the value types the path's operands have, outermost
+	// first.
+	Owners []types.Type
 	// End is the type the path ends at.
 	End types.Type
 	// Names are the names of the fields the path selects.
@@ -87,14 +86,14 @@ type path struct {
 // and returns the innermost value type among the operands each field is
 // selected from, and the type and field names the path ends at.
 func (c checker) walk(t types.Type, indexes []int) path {
-	p := path{Owner: nil, Found: false, End: t, Names: nil}
+	p := path{Owners: nil, End: t, Names: nil}
 	for _, i := range indexes {
 		d := deref(p.End)
 		if d == nil {
 			return p
 		}
 		if c.Roles.IsValueType(d) {
-			p.Owner, p.Found = d, true
+			p.Owners = append(p.Owners, d)
 		}
 		st, ok := d.Underlying().(*types.Struct)
 		if !ok || i >= st.NumFields() {
@@ -104,6 +103,15 @@ func (c checker) walk(t types.Type, indexes []int) path {
 		p.Names = append(p.Names, st.Field(i).Name())
 	}
 	return p
+}
+
+// owner returns the innermost value type an operand of the path has, and
+// false when none has one.
+func (p path) owner() (types.Type, bool) {
+	if len(p.Owners) == 0 {
+		return nil, false
+	}
+	return p.Owners[len(p.Owners)-1], true
 }
 
 // deref returns what t points to when it is a pointer, otherwise t.
